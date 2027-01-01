@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAL+</title>
+<meta name="claude:search" content="MAL+ turns a MyAnimeList profile into a shareable favourites page. Enter a profile link or username to see that person's five highest scored anime and manga as large covers with a soft glow from the cover art, then tabs for the full anime and manga lists, titles in common with your own list, and a year recap with clickable genre and score charts. Quiet monochrome interface in light or dark. Also known as an anime profile card or MAL list viewer.">
+<meta name="description" content="Share your favourite anime and manga with one link.">
+<!-- Link preview. Replace YOUR-SITE-URL with the site's real address; preview images need a full URL. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MAL+">
+<meta property="og:title" content="Your favourite anime and manga, in one link">
+<meta property="og:description" content="Paste a MyAnimeList profile and share your top five with one link.">
+<meta property="og:image" content="https://YOUR-SITE-URL/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2309090a'/%3E%3Crect x='11' y='8' width='10' height='16' rx='2.5' fill='%23f0f0f1'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<style>
+  /* Layout: favourites first (five covers, one large, glow from the first), monochrome UI, full list below. */
+  :root {
+    --bg: #fbfbfa; --surface: #efefed; --border: #e2e2df; --text: #0c0c0d; --muted: #66666d; --glow: .30;
+    --font: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #09090a; --surface: #161618; --border: #26262a; --text: #f0f0f1; --muted: #9d9da6; --glow: .42; color-scheme: dark; } }
+  :root[data-theme="dark"] { --bg: #09090a; --surface: #161618; --border: #26262a; --text: #f0f0f1; --muted: #9d9da6; --glow: .42; color-scheme: dark; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { position: relative; background: var(--bg); color: var(--text); font: 400 15px/1.5 var(--font); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  button, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 4px; }
+  h1, h2 { margin: 0; font-weight: 600; letter-spacing: -.03em; text-wrap: balance; }
+  .muted { color: var(--muted); }
+
+  /* glow from the first favourite's cover */
+  .backdrop { position: absolute; inset: 0 0 auto 0; height: 640px; overflow: hidden; pointer-events: none; z-index: 0;
+    -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent); }
+  .glow { position: absolute; inset: -80px; background-size: cover; background-position: center; filter: blur(80px) saturate(1.5); opacity: var(--glow); }
+  .nav, .wrap { position: relative; z-index: 1; }
+
+  .nav { max-width: 1000px; margin: 0 auto; padding: 18px 20px 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { font-weight: 600; letter-spacing: -.02em; font-size: 16px; }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 40px 20px 96px; display: flex; flex-direction: column; gap: 44px; }
+  #app { display: contents; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 15px; border-radius: 999px;
+    border: 1px solid var(--text); background: var(--text); color: var(--bg); font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+  .btn.quiet { background: color-mix(in srgb, var(--bg) 55%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--text) 18%, transparent); }
+  .btn.quiet:hover { border-color: var(--text); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .text { background: none; border: 0; padding: 0; cursor: pointer; color: var(--muted); font-size: 14px; }
+  .text:hover { color: var(--text); }
+
+  /* profile top */
+  .intro { display: flex; flex-direction: column; gap: 22px; }
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
+  .head h1 { font-size: clamp(34px, 7vw, 56px); line-height: 1; overflow-wrap: anywhere; }
+  .head .muted { margin-top: 8px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hero { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  .hcard { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: 14px; overflow: hidden; background: var(--surface);
+    box-shadow: 0 10px 30px rgba(0,0,0,.18); transition: transform .2s ease; }
+  .hcard:hover { transform: translateY(-3px); }
+  .hcard.feature { grid-column: span 2; grid-row: span 2; border-radius: 20px; }
+  .hcard img, .hcard .ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .cap { position: absolute; inset: auto 0 0 0; padding: 36px 12px 11px; color: #fff; font-size: 13px; font-weight: 500; line-height: 1.25;
+    background: linear-gradient(transparent, rgba(0,0,0,.82)); overflow-wrap: anywhere; }
+  .cap b { font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .cap small { display: block; font-size: 12px; opacity: .75; margin-top: 2px; }
+  .feature .cap { padding: 80px 20px 18px; font-size: clamp(16px, 2.6vw, 24px); letter-spacing: -.02em; }
+  .feature .cap b { font-weight: 600; }
+  .feature .cap small { font-size: 14px; }
+  .under { display: flex; justify-content: space-between; gap: 8px 20px; flex-wrap: wrap; font-size: 14px; color: var(--muted); }
+  .under a { color: var(--text); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+  .under a:hover { text-decoration-color: var(--text); }
+  .under p { margin: 0; max-width: 70ch; }
+  @media (min-width: 900px) {
+    .intro { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto 1fr;
+      grid-template-areas: "hero head" "hero under"; gap: 22px 40px; }
+    .head { grid-area: head; flex-direction: column; align-items: flex-start; gap: 20px; padding-top: 6px; }
+    .hero { grid-area: hero; }
+    .under { grid-area: under; flex-direction: column; justify-content: flex-end; gap: 14px; }
+  }
+  @media (max-width: 520px) { .hero { gap: 9px; } .hcard { border-radius: 10px; } .hcard.feature { border-radius: 14px; }
+    .hcard:not(.feature) .cap { font-size: 11.5px; padding: 26px 8px 8px; } .actions { width: 100%; } }
+
+  /* the full list */
+  .lib { display: flex; flex-direction: column; gap: 18px; min-width: 0; scroll-margin-top: 20px; }
+  .lib-head { display: flex; align-items: baseline; gap: 8px 22px; flex-wrap: wrap; }
+  .ttab { background: none; border: 0; padding: 0; cursor: pointer; font-size: 22px; font-weight: 600; letter-spacing: -.03em; color: var(--muted); }
+  .ttab.on, .ttab:hover { color: var(--text); }
+  .spacer { flex: 1; }
+  @media (max-width: 520px) { .spacer { flex-basis: 100%; height: 0; } .ttab { font-size: 17px; } .lib-head { column-gap: 15px; } }
+  .select { border: 0; background: transparent; color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 0; max-width: 100%; }
+  .select:hover { color: var(--text); }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; }
+  .fbtn { background: none; border: 0; padding: 2px 0; cursor: pointer; font-size: 14px; color: var(--muted); border-bottom: 1.5px solid transparent; }
+  .fbtn:hover { color: var(--text); }
+  .fbtn.on { color: var(--text); border-bottom-color: var(--text); }
+  .fbtn i { font-style: normal; opacity: .6; margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .summary { font-size: 13px; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+  .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px 14px; }
+  @media (max-width: 820px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; } }
+  .poster { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: pointer; }
+  .poster .img { position: relative; aspect-ratio: 2 / 3; border-radius: 9px; overflow: hidden; background: var(--surface); transition: transform .18s ease; }
+  .poster:hover .img { transform: translateY(-3px); }
+  .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .poster .t { font-size: 13px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; min-height: 2.6em;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .poster .m { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .poster .m b { font-weight: 500; color: var(--text); }
+  .ph { width: 100%; height: 100%; display: flex; align-items: flex-start; padding: 9px; color: var(--muted); font-size: 11.5px; line-height: 1.25;
+    overflow: hidden; overflow-wrap: anywhere; }
+  .center { display: flex; justify-content: center; }
+
+    background: var(--text); color: var(--bg); border-radius: 16px; padding: 10px 12px 10px 18px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+
+  /* in common tab */
+  .lib .search { max-width: 420px; padding: 4px 4px 4px 16px; }
+  .lib .search input { height: 34px; font-size: 15px; }
+  .lib .search .btn { height: 34px; }
+  .lib p { margin: 0; max-width: 64ch; }
+
+  /* recap tab: a normal scrolling section, same on every screen */
+  .recapv { display: flex; flex-direction: column; gap: 44px; min-width: 0; }
+  .figures { display: flex; flex-wrap: wrap; gap: 22px 56px; }
+  .figure .n { font-size: clamp(44px, 8vw, 80px); font-weight: 700; letter-spacing: -.045em; line-height: .95; font-variant-numeric: tabular-nums; }
+  .figure .l { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  .block { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .block h3 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 36px 56px; }
+  .barlist { display: flex; flex-direction: column; gap: 3px; }
+  .gbar { display: grid; grid-template-columns: 110px minmax(0, 1fr) 28px; gap: 12px; align-items: center; font-size: 14px; }
+  .gbar.score { grid-template-columns: 20px minmax(0, 1fr) 28px; }
+  .gbar i { display: block; height: 12px; border-radius: 4px; background: var(--text); }
+  button.gbar { width: 100%; background: none; border: 0; padding: 3px 0; text-align: left; cursor: pointer; border-radius: 6px; }
+  button.gbar:disabled { cursor: default; opacity: .45; }
+  button.gbar:not(:disabled):hover i { opacity: .7; }
+  .barlist.has .gbar:not(.on) { opacity: .35; }
+  .gbar b { text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .share { display: flex; gap: 20px 28px; align-items: center; flex-wrap: wrap; }
+  .preview { display: grid; place-items: center; }
+  .share canvas { height: 320px; width: auto; max-width: 100%; border-radius: 12px; display: block; }
+  .share .stext { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; max-width: 34ch; }
+
+  /* home */
+  .home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 44px; align-items: center; padding-top: clamp(12px, 6vh, 64px); }
+  .home-text { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .home-art { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-width: 460px; }
+  .home .hero { grid-area: auto; }
+  .home .hcard:hover { transform: none; }
+  .slot { display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border); box-shadow: none;
+    color: var(--muted); font-weight: 600; font-size: clamp(22px, 3.2vw, 38px); letter-spacing: -.03em; }
+  .slot.feature { font-size: clamp(64px, 10vw, 128px); color: var(--text); }
+  @media (min-width: 900px) { .home { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 56px; min-height: 62vh; } .home-art { max-width: none; } }
+  .home h1 { font-size: clamp(38px, 8vw, 68px); line-height: .98; }
+  .home p { margin: 0; color: var(--muted); font-size: 18px; max-width: 40ch; }
+  .search { display: flex; gap: 6px; max-width: 520px; padding: 5px 5px 5px 18px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
+  .search:focus-within { border-color: var(--text); }
+  .search input { flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 16px; outline: none; }
+  .search .btn { height: 40px; }
+  .err { font-size: 14px; max-width: 56ch; }
+  .err:not(:empty) { border-left: 2px solid var(--text); padding-left: 12px; }
+
+  .skel { border-radius: 14px; background: var(--surface); animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
+  .toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); background: var(--text); color: var(--bg); z-index: 20;
+    padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 500; opacity: 0; transition: opacity .2s; pointer-events: none;
+    max-width: calc(100vw - 32px); overflow-wrap: anywhere; }
+  .toast.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><div class="glow" id="glow"></div></div>
+<div class="nav" id="nav"></div>
+<div class="wrap"><div id="app"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+"use strict";
+const SITE_NAME = "MAL+";
+// Data: jikan-edge (https://jikan.lucashdo.com), an open source MyAnimeList API with open CORS. Swap for your own instance if you self host.
+const API = "https://jikan.lucashdo.com/v1";
+const CACHE_MS = 60 * 60 * 1000;
+const PAGE_SIZE = 300, MAX_PAGES = 20, LIBRARY_STEP = 48;
+const app = document.getElementById("app");
+
+/* ---------- helpers ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.style.cssText = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+// replaceChildren that skips null and false, which the DOM would otherwise print as text
+function set(el, ...kids) { el.replaceChildren(...kids.flat().filter(k => k != null && k !== false)); }
+const num = n => (Number(n) || 0).toLocaleString();
+const safeUrl = u => (typeof u === "string" && /^https:\/\//i.test(u)) ? u : null;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function pic(src, label, cls, large) {
+  const ph = () => h("div", { class: "ph" + (cls ? " " + cls : "") }, label || "");
+  src = safeUrl(src);
+  if (!src) return ph();
+  // MyAnimeList serves a larger cover at the same path with an "l" suffix; fall back to the normal one if it is missing.
+  const big = large ? src.replace(/(\/images\/(?:anime|manga)\/\d+\/\d+)\.(jpe?g|webp)$/i, "$1l.$2") : src;
+  const img = h("img", { src: big, alt: label || "", loading: "lazy", referrerpolicy: "no-referrer", class: cls || null });
+  let retried = big === src;
+  img.addEventListener("error", () => { if (!retried) { retried = true; img.src = src; } else img.replaceWith(ph()); });
+  return img;
+}
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 1800);
+}
+function parseUser(input) {
+  const s = String(input || "").trim();
+  const m = s.match(/myanimelist\.net\/(?:profile|animelist|mangalist|history)\/([^\/?#\s]+)/i);
+  let name = s.replace(/^@/, "");
+  if (m) { try { name = decodeURIComponent(m[1]); } catch (e) { name = m[1]; } }
+  return /^[A-Za-z0-9_-]{2,16}$/.test(name) ? name : null;
+}
+const STATUS = {
+  anime: [["watching", "Watching"], ["completed", "Completed"], ["on hold", "On hold"], ["dropped", "Dropped"], ["plan to watch", "Plan to watch"]],
+  manga: [["reading", "Reading"], ["completed", "Completed"], ["on hold", "On hold"], ["dropped", "Dropped"], ["plan to read", "Plan to read"]]
+};
+const statusKey = e => String(e.status || "").replace(/_/g, " ").toLowerCase();
+const statusLabel = (kind, e) => (STATUS[kind].find(s => s[0] === statusKey(e)) || [0, ""])[1];
+const byRecent = (x, y) => String(y.updatedAt || "").localeCompare(String(x.updatedAt || ""));
+const entryUrl = (kind, e) => "https://myanimelist.net/" + kind + "/" + encodeURIComponent(e.malId);
+/* ---------- data ---------- */
+async function getJson(url) {
+  let res;
+  try { res = await fetch(url); } catch (e) { throw new Error("blocked"); }
+  if (res.status === 429) {
+    await sleep(Math.min(Number(res.headers.get("Retry-After")) || 2, 8) * 1000);
+    try { res = await fetch(url); } catch (e) { throw new Error("blocked"); }
+  }
+  if (res.status === 404) throw new Error("notfound");
+  if (res.status === 403) throw new Error("private");
+  if (!res.ok) throw new Error("http" + res.status);
+  return res.json();
+}
+async function fetchList(name, route) {
+  const out = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const j = await getJson(API + "/users/" + encodeURIComponent(name) + "/" + route + "?limit=" + PAGE_SIZE + "&page=" + page);
+    for (const e of (j && j.data) || []) {
+      out.push({ malId: e.malId, title: e.title, imageUrl: e.imageUrl, status: e.status, score: e.score,
+                 progress: e.progress, total: e.total, updatedAt: e.updatedAt, finishedAt: e.finishedAt });
+    }
+    if (!(j && j.meta && j.meta.pagination && j.meta.pagination.hasNextPage)) break;
+  }
+  return out;
+}
+async function fetchUser(name) {
+  const key = "anicard3:" + name.toLowerCase();
+  try {
+    const c = JSON.parse(localStorage.getItem(key) || "null");
+    if (c && Date.now() - c.t < CACHE_MS) return c.d;
+  } catch (e) {}
+  const [a, m] = await Promise.allSettled([fetchList(name, "animelist"), fetchList(name, "mangalist")]);
+  const failed = a.status === "rejected" ? a : m.status === "rejected" ? m : null;
+  const d = { username: name, anime: a.status === "fulfilled" ? a.value : [], manga: m.status === "fulfilled" ? m.value : [] };
+  if (!d.anime.length && !d.manga.length) throw failed ? failed.reason : new Error("empty");
+  if (failed) { d.missing = failed === a ? "anime" : "manga"; return d; }  // shown with a notice, and not cached so a reload tries again
+  try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), d })); } catch (e) {}
+  return d;
+}
+function summarise(list) {
+  const s = { total: list.length, counts: {}, progress: 0, mean: 0 };
+  let scored = 0, sum = 0;
+  for (const e of list) {
+    const k = statusKey(e);
+    s.counts[k] = (s.counts[k] || 0) + 1;
+    s.progress += Number(e.progress) || 0;
+    if (e.score) { scored++; sum += Number(e.score); }
+  }
+  if (scored) s.mean = Math.round(sum / scored * 100) / 100;
+  return s;
+}
+// Highest scored first. Ties go to the title MyAnimeList's members rate higher, so the order does not depend on what was edited last.
+const topRated = (list, n) => list.filter(e => e.score).sort((x, y) => y.score - x.score || (y.mal || 0) - (x.mal || 0) || byRecent(x, y)).slice(0, n);
+
+/* ---------- routing: #Name, ?u=Name, or /Name with 404.html ---------- */
+let current = null;
+function shareUrl(name) { return location.origin + location.pathname + "#" + name; }
+function currentUser() {
+  let raw = location.hash.slice(1);
+  try { raw = decodeURIComponent(raw); } catch (e) {}
+  return parseUser(raw) || parseUser(new URLSearchParams(location.search).get("u"));
+}
+function go(name) {
+  try { history.pushState(null, "", location.pathname + (name ? "#" + name : "")); }
+  catch (e) { location.hash = name || ""; }
+  route();
+}
+function route() {
+  const u = currentUser();
+  if ((u || "") === current) return;
+  current = u || "";
+  if (u) showProfile(u); else showHome();
+  window.scrollTo(0, 0);
+}
+window.addEventListener("popstate", route);
+window.addEventListener("hashchange", route);
+
+/* ---------- shell ---------- */
+const HERO_MAX = 5, NOW_MAX = 8;
+const nav = document.getElementById("nav"), glow = document.getElementById("glow");
+function drawNav(onProfile) {
+  set(nav,
+    h("a", { class: "brand", href: location.pathname, onclick: e => { e.preventDefault(); go(null); } }, SITE_NAME),
+    onProfile ? h("button", { class: "text", type: "button", onclick: () => go(null) }, "Make your own") : null);
+}
+function setGlow(url) {
+  url = safeUrl(url);
+  glow.style.backgroundImage = url ? 'url("' + url.replace(/["\\\n]/g, "") + '")' : "none";
+}
+
+/* ---------- titles: English ones are looked up in batches and cached ---------- */
+let useEnglish = true;
+try { useEnglish = localStorage.getItem("anicard-titles") !== "original"; } catch (e) {}
+const T = e => (useEnglish && e.en) || e.title || "";
+// Per title details, cached: key -> [English title, "Genre|Genre", minutes per episode, MyAnimeList score]
+let meta = {};
+try { meta = JSON.parse(localStorage.getItem("anicard-meta") || "{}") || {}; } catch (e) { meta = {}; }
+function applyEnglish(d) {
+  let any = false;
+  for (const kind of ["anime", "manga"]) for (const e of d[kind]) {
+    const v = meta[kind[0] + e.malId];
+    if (!Array.isArray(v)) continue;
+    if (v[0] && v[0] !== e.title) e.en = v[0];
+    e.genres = v[1] ? v[1].split("|") : []; e.mins = v[2] || 0; e.mal = v[3] || 0; any = true;
+  }
+  return any;
+}
+function minutes(s) {
+  const hr = /(\d+)\s*hr/.exec(s || ""), mn = /(\d+)\s*min/.exec(s || "");
+  return (hr ? Number(hr[1]) * 60 : 0) + (mn ? Number(mn[1]) : 0);
+}
+async function fetchEnglish(d) {
+  let got = false;
+  for (const kind of ["anime", "manga"]) {
+    const ids = d[kind].map(e => e.malId).filter(id => !Array.isArray(meta[kind[0] + id]) || meta[kind[0] + id].length < 4);
+    for (let i = 0; i < ids.length && i < 300; i += 50) {
+      try {
+        const j = await getJson(API + "/" + kind + "?ids=" + ids.slice(i, i + 50).join(","));
+        for (const x of (j && j.data) || []) {
+          meta[kind[0] + x.malId] = [x.titleEnglish || "", (x.genres || []).map(g => g.name).join("|"), minutes(x.duration), x.score || 0]; got = true;
+        }
+      } catch (e) { break; }
+    }
+  }
+  if (got) { try { localStorage.setItem("anicard-meta", JSON.stringify(meta)); } catch (e) {} }
+  return got && applyEnglish(d);
+}
+
+/* ---------- name capitals: lists give lowercase names, the user search gives the real spelling ---------- */
+function knownName(d) {
+  try { const v = localStorage.getItem("anicard-name:" + d.username.toLowerCase());
+    if (v && v.toLowerCase() === d.username.toLowerCase()) d.username = v; } catch (e) {}
+}
+async function fetchName(d) {
+  const lower = d.username.toLowerCase();
+  try { if (localStorage.getItem("anicard-name:" + lower)) return false; } catch (e) {}
+  try {
+    const j = await getJson(API + "/users?q=" + encodeURIComponent(d.username));
+    const hit = ((j && j.data) || []).find(u => String(u.username).toLowerCase() === lower);
+    if (!hit) return false;
+    try { localStorage.setItem("anicard-name:" + lower, hit.username); } catch (e) {}
+    if (hit.username === d.username) return false;
+    d.username = hit.username;
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ---------- home ---------- */
+async function popular() {
+  try { const c = JSON.parse(localStorage.getItem("anicard-season") || "null"); if (c && Date.now() - c.t < 864e5 && c.d.length >= 5) return c.d; } catch (e) {}
+  const save = d => { try { localStorage.setItem("anicard-season", JSON.stringify({ t: Date.now(), d })); } catch (e) {} return d; };
+  // This season is the current quarter: Jan to Mar, Apr to Jun, and so on
+  const now = new Date(), y = now.getFullYear(), q = Math.floor(now.getMonth() / 3) * 3, mm = n => String(n).padStart(2, "0");
+  const months = [1, 2, 3].map(n => y + "-" + mm(q + n));
+  try { // small request: titles starting from this season on, most members first; keep the ones that start this season
+    const j = await getJson(API + "/anime?start_date=" + months[0] + "-01&order_by=members&sort=desc&limit=25");
+    const d = ((j && j.data) || []).filter(x => safeUrl(x.imageUrl) && months.includes(String(x.startDate || "").slice(0, 7))).slice(0, 5).map(x => [x.title, x.imageUrl]);
+    if (d.length >= 5) return save(d);
+  } catch (e) {}
+  // fallback: the whole season list, leaving out long runners carried over from earlier seasons unless needed to make five
+  const j = await getJson(API + "/seasons/now");
+  const all = ((j && j.data) || []).filter(x => safeUrl(x.imageUrl)).sort((x, y2) => (y2.members || 0) - (x.members || 0));
+  const fresh = all.filter(x => !x.continuing);
+  const d = (fresh.length >= 5 ? fresh : all).slice(0, 5).map(x => [x.title, x.imageUrl]);
+  if (d.length < 5) throw new Error("short");
+  return save(d);
+}
+function showHome(error) {
+  document.title = SITE_NAME;
+  drawNav(false); setGlow(null);
+  const input = h("input", { id: "profile-input", type: "text", placeholder: "MyAnimeList profile link or username",
+    autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "MyAnimeList profile link or username" });
+  const err = h("div", { class: "err", role: "alert" }, error || "");
+  // Not a <form>: sandboxed previews block form submission, so the button and Enter key are handled directly.
+  const submit = () => {
+    const name = parseUser(input.value);
+    if (!name) { err.textContent = "That is not a MyAnimeList profile link or username. Try something like myanimelist.net/profile/YourName."; return; }
+    go(name);
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
+  const art = h("div", { class: "hero", "aria-hidden": "true" }, [1, 2, 3, 4, 5].map(n => h("div", { class: "hcard slot" + (n === 1 ? " feature" : "") }, n)));
+  const note = h("div", { class: "muted", style: "font-size:13px;min-height:1.5em" });
+  set(app,
+    h("div", { class: "home" },
+      h("div", { class: "home-text" },
+        h("h1", {}, "Your favourite anime and manga, in one link."),
+        h("p", {}, "Turn your MyAnimeList profile into a page worth sharing."),
+        h("div", { class: "search", role: "search" }, input, h("button", { class: "btn", type: "button", onclick: submit }, "Make my page")),
+        err),
+      h("div", { class: "home-art" }, art, note)));
+  // Fill the slots with real covers: the five most popular anime of the current season, cached for a day
+  popular().then(list => {
+    if (!art.isConnected) return;
+    set(art, list.map((x, i) => h("div", { class: "hcard" + (i ? "" : " feature") }, pic(x[1], "", null, true), h("span", { class: "cap" }, h("b", {}, x[0])))));
+    note.textContent = "Most popular anime this season. Yours will show your own top five.";
+    setGlow(list[0][1]);
+  }, () => {});
+}
+
+/* ---------- favourites: the five shown at the top, highest scored first ---------- */
+function defaultPicks(d) {
+  const a = topRated(d.anime, HERO_MAX).map(e => ["anime", e]), m = topRated(d.manga, HERO_MAX).map(e => ["manga", e]);
+  let out = a.slice(0, 3).concat(m.slice(0, 2));
+  out = out.concat(a.slice(3), m.slice(2)).slice(0, HERO_MAX);
+  if (!out.length) out = d.anime.slice().sort(byRecent).map(e => ["anime", e]).concat(d.manga.slice().sort(byRecent).map(e => ["manga", e])).slice(0, HERO_MAX);
+  return out;
+}
+/* ---------- time filter: dated by finish date if set, otherwise last list update ---------- */
+function entryDate(e) { return String(e.finishedAt || e.updatedAt || ""); }
+function inPeriod(period) {
+  if (period === "all") return () => true;
+  const now = new Date();
+  if (period === "12m") { const from = new Date(now); from.setFullYear(now.getFullYear() - 1); const iso = from.toISOString(); return e => entryDate(e) >= iso; }
+  const year = period === "year" ? now.getFullYear() : Number(period.slice(1));
+  return e => Number(entryDate(e).slice(0, 4)) === year;
+}
+function periodOptions(d) {
+  const all = d.anime.concat(d.manga), thisYear = new Date().getFullYear();
+  const years = Array.from(new Set(all.map(e => Number(entryDate(e).slice(0, 4))).filter(y => y > 1990 && y < thisYear))).sort((x, y) => y - x);
+  const has = p => all.some(inPeriod(p));
+  return [["all", "All time"]].concat(has("year") ? [["year", "This year"]] : [], has("12m") ? [["12m", "Last 12 months"]] : [], years.map(y => ["y" + y, String(y)]));
+}
+const SORTS = {
+  title: (x, y) => T(x).localeCompare(T(y)),
+  score: (x, y) => (y.score || 0) - (x.score || 0) || T(x).localeCompare(T(y)),
+  recent: byRecent
+};
+
+/* ---------- profile ---------- */
+const ERRORS = {
+  notfound: n => "There is no MyAnimeList user called " + n + ". Check the spelling and try again.",
+  private: n => n + " keeps their lists private, so there is nothing to show.",
+  empty: n => n + " has no public anime or manga entries yet.",
+  blocked: () => "Could not reach the list service. Check your connection, or try again in a minute."
+};
+function skeleton() {
+  return h("div", { class: "intro", "aria-busy": "true", "aria-label": "Loading" },
+    h("div", { class: "skel", style: "height:56px;max-width:300px" }),
+    h("div", { class: "hero" }, h("div", { class: "skel hcard feature" }), Array.from({ length: 4 }, () => h("div", { class: "skel hcard" }))));
+}
+async function showProfile(name) {
+  document.title = name + " | " + SITE_NAME;
+  drawNav(true); setGlow(null);
+  set(app, skeleton());
+  let d;
+  try { d = await fetchUser(name); }
+  catch (e) {
+    if (current !== name) return;
+    try { history.replaceState(null, "", location.pathname); } catch (x) {}
+    current = "";
+    showHome((ERRORS[e.message] || (n => "Could not load " + n + " right now. Check the username, or try again in a minute."))(name));
+    return;
+  }
+  if (current !== name) return;
+  knownName(d);
+  document.title = d.username + " | " + SITE_NAME;
+  const a = summarise(d.anime), m = summarise(d.manga);
+  const state = { kind: d.anime.length ? "anime" : "manga", status: "all", period: "all", sort: "recent", shown: LIBRARY_STEP,
+    common: "shared", commonKind: "all" };
+  const heroBox = h("div", { class: "intro" }), lib = h("section", { class: "lib", id: "list" });
+
+  function drawHero() {
+    const pairs = defaultPicks(d);
+    setGlow(pairs.length ? pairs[0][1].imageUrl : null);
+    const now = d.anime.filter(e => statusKey(e) === "watching").map(e => ["anime", e])
+      .concat(d.manga.filter(e => statusKey(e) === "reading").map(e => ["manga", e]))
+      .sort((x, y) => byRecent(x[1], y[1])).slice(0, NOW_MAX);
+    const facts = [a.total ? num(a.total) + " anime" : "", m.total ? num(m.total) + " manga" : "",
+      a.progress ? num(a.progress) + " episodes watched" : ""].filter(Boolean).join(", ");
+    set(heroBox,
+      h("div", { class: "head" },
+        h("div", {}, h("h1", {}, d.username), h("div", { class: "muted" }, facts, " on ",
+          h("a", { href: "https://myanimelist.net/profile/" + encodeURIComponent(d.username), target: "_blank", rel: "noopener",
+            style: "text-decoration:underline;text-underline-offset:3px" }, "MyAnimeList"))),
+        h("div", { class: "actions" },
+          h("button", { class: "btn", type: "button", onclick: () => copyLink(d) }, "Copy link"),
+          h("button", { class: "btn quiet", type: "button", onclick: openCompare }, "Compare"))),
+      h("div", { class: "hero" }, pairs.map((p, i) => {
+        const kind = p[0], e = p[1];
+        return h("a", { class: "hcard" + (i === 0 ? " feature" : ""), href: entryUrl(kind, e), target: "_blank", rel: "noopener" },
+          pic(e.imageUrl, "", null, true),
+          h("span", { class: "cap" }, h("b", {}, T(e)), e.score ? h("small", {}, e.score + " out of 10") : null));
+      })),
+      h("div", { class: "under" },
+        now.length ? h("p", {}, "Right now: ", now.flatMap((p, i) => [i ? ", " : "", h("a", { href: entryUrl(p[0], p[1]), target: "_blank", rel: "noopener" }, T(p[1]))])) : h("span", {}),
+        h("span", {}, "Highest scored")));
+  }
+
+  const period = h("select", { id: "period", class: "select", "aria-label": "Time period",
+    onchange: e => { state.period = e.target.value; state.status = "all"; state.shown = LIBRARY_STEP; drawLib(); } },
+    periodOptions(d).map(o => h("option", { value: o[0] }, o[1])));
+  const sort = h("select", { id: "sort", class: "select", "aria-label": "Sort by",
+    onchange: e => { state.sort = e.target.value; state.shown = LIBRARY_STEP; drawLib(); } },
+    [["recent", "Recently updated"], ["score", "Highest scored"], ["title", "A to Z"]].map(o => h("option", { value: o[0] }, o[1])));
+
+  const commonKind = h("select", { id: "common-kind", class: "select", "aria-label": "Anime or manga",
+    onchange: e => { state.commonKind = e.target.value; state.shown = LIBRARY_STEP; drawLib(); } },
+    [["all", "Anime and manga"], ["anime", "Anime only"], ["manga", "Manga only"]].map(o => h("option", { value: o[0] }, o[1])));
+  function drawLib() {
+    const kind = state.kind;
+    const tab = (k, label) => h("button", { class: "ttab" + (kind === k ? " on" : ""), type: "button", "aria-pressed": kind === k ? "true" : "false",
+      onclick: () => { state.kind = k; state.status = "all"; state.shown = LIBRARY_STEP; drawLib(); } }, label);
+    const titles = d.anime.concat(d.manga).some(e => e.en) ? h("button", { class: "text", type: "button", onclick: () => {
+      useEnglish = !useEnglish; try { localStorage.setItem("anicard-titles", useEnglish ? "english" : "original"); } catch (x) {}
+      drawHero(); drawLib(); } }, useEnglish ? "Show original titles" : "Show English titles") : null;
+    const head = (...controls) => h("div", { class: "lib-head" }, d.anime.length ? tab("anime", "Anime") : null,
+      d.manga.length ? tab("manga", "Manga") : null, tab("common", "In common"), years.length ? tab("recap", "Recap") : null,
+      h("span", { class: "spacer" }), titles, controls);
+    const more = count => count > state.shown ? h("div", { class: "center" }, h("button", { class: "btn quiet", type: "button",
+      onclick: () => { state.shown += LIBRARY_STEP; drawLib(); } }, "Show " + num(Math.min(LIBRARY_STEP, count - state.shown)) + " more")) : null;
+    if (kind === "recap") { set(lib, head(years.length > 1 ? yearSel : null), recapPanel()); return; }
+    if (kind === "common") { set(lib, head(other && d.anime.length && d.manga.length ? commonKind : null), commonPanel(more)); return; }
+
+    const list = d[kind].filter(inPeriod(state.period));
+    const items = (state.status === "all" ? list : list.filter(e => statusKey(e) === state.status)).slice().sort(SORTS[state.sort]);
+    const mean = summarise(items).mean;
+    const filter = (key, label, count) => h("button", { class: "fbtn" + (state.status === key ? " on" : ""), type: "button",
+      "aria-pressed": state.status === key ? "true" : "false",
+      onclick: () => { state.status = key; state.shown = LIBRARY_STEP; drawLib(); } }, label, h("i", {}, num(count)));
+    const statuses = STATUS[kind].map(s => [s[0], s[1], list.filter(e => statusKey(e) === s[0]).length]).filter(s => s[2]);
+    set(lib,
+      head(period, sort),
+      h("div", { class: "filters" }, filter("all", "All", list.length), statuses.map(s => filter(s[0], s[1], s[2])),
+        h("span", { class: "summary" }, num(items.length) + (items.length === 1 ? " title" : " titles") + (mean ? ", mean score " + mean : ""))),
+      items.length ? h("div", { class: "grid" }, items.slice(0, state.shown).map(e => poster(kind, e)))
+                   : h("div", { class: "muted" }, "Nothing here for this filter."),
+      more(items.length));
+  }
+  function poster(kind, e) {
+    return h("a", { class: "poster", href: entryUrl(kind, e), target: "_blank", rel: "noopener" },
+      h("div", { class: "img" }, pic(e.imageUrl, e.title)),
+      h("div", { class: "t" }, T(e)),
+      h("div", { class: "m" }, h("span", {}, statusLabel(kind, e)), e.score ? h("b", {}, e.score) : null));
+  }
+
+  // In common: the viewer enters their own MyAnimeList name and sees what both lists share.
+  let other = null, cmpError = "", cmpBusy = false, myName = "";
+  try { localStorage.removeItem("anicard-me"); } catch (e) {}  // older versions remembered this name; clear it
+  const seen = (kind, e) => statusKey(e) !== (kind === "anime" ? "plan to watch" : "plan to read");
+  async function runCompare(raw) {
+    const who = parseUser(raw);
+    if (!who) { cmpError = "Enter your MyAnimeList username or profile link."; drawCompare(); return; }
+    if (who.toLowerCase() === d.username.toLowerCase()) { cmpError = "That is this profile. Enter a different username."; drawCompare(); return; }
+    cmpBusy = true; cmpError = ""; drawCompare();
+    try {
+      other = await fetchUser(who);
+      myName = who; applyEnglish(other); knownName(other);
+      const them = other; fetchName(them).then(ch => { if (ch && other === them && current === name) drawLib(); });
+      fetchEnglish(other).then(ch => { if (ch && current === name) drawCompare(); });
+    } catch (e) {
+      other = null;
+      cmpError = e.message === "blocked" ? "Could not reach the list service. Check your connection, or try again in a minute."
+        : (ERRORS[e.message] || (n => "Could not load " + n + " right now. Check the username, or try again in a minute."))(who);
+    }
+    cmpBusy = false; drawCompare();
+  }
+  function cmpPoster(kind, e, mine) {
+    return h("a", { class: "poster", href: entryUrl(kind, e), target: "_blank", rel: "noopener" },
+      h("div", { class: "img" }, pic(e.imageUrl, T(e))),
+      h("div", { class: "t" }, T(e)),
+      h("div", { class: "m" }, mine ? h("span", {}, "You " + (mine.score || "unscored") + ", " + d.username + " " + (e.score || "unscored"))
+        : h("span", {}, d.username + " gave it " + e.score),
+        state.commonKind === "all" ? h("span", {}, kind === "anime" ? "Anime" : "Manga") : null));
+  }
+  const drawCompare = () => drawLib();
+  function commonPanel(more) {
+    if (!other) {
+      const input = h("input", { id: "compare-input", type: "text", value: myName, placeholder: "Your MyAnimeList username",
+        autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-label": "Your MyAnimeList username" });
+      input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); runCompare(input.value); } });
+      return [
+        h("p", { class: "muted" }, "Enter your own MyAnimeList name to see what you and " + d.username + " have both watched and read."),
+        h("div", { class: "search", role: "search" }, input,
+          h("button", { class: "btn", type: "button", disabled: cmpBusy ? "" : null, onclick: () => runCompare(input.value) }, cmpBusy ? "Comparing..." : "Compare")),
+        cmpError ? h("div", { class: "err", role: "alert" }, cmpError) : null];
+    }
+    const shared = [], fresh = [];
+    for (const kind of (state.commonKind === "all" ? ["anime", "manga"] : [state.commonKind])) {
+      const mine = new Map(other[kind].map(e => [Number(e.malId), e]));
+      for (const e of d[kind]) {
+        const m = mine.get(Number(e.malId));
+        if (m && seen(kind, m) && seen(kind, e)) shared.push([kind, e, m]);
+        else if (!m && e.score >= 8) fresh.push([kind, e, null]);
+      }
+    }
+    shared.sort((x, y) => ((y[1].score || 0) + (y[2].score || 0)) - ((x[1].score || 0) + (x[2].score || 0)) || T(x[1]).localeCompare(T(y[1])));
+    fresh.sort((x, y) => y[1].score - x[1].score || byRecent(x[1], y[1]));
+    const groups = [["shared", "On both lists", shared], ["loved", "Both scored 8 or higher", shared.filter(p => p[1].score >= 8 && p[2].score >= 8)],
+      ["fresh", "New to you", fresh]].filter(g => g[2].length);
+    const reset = h("span", { class: "summary" }, "Comparing as " + other.username + ". ",
+      h("button", { class: "text", type: "button", style: "text-decoration:underline;text-underline-offset:3px",
+        onclick: () => { other = null; cmpError = ""; drawLib(); } }, "Change"));
+    if (!groups.length) return [h("div", { class: "filters" }, h("span", { class: "muted" },
+      state.commonKind === "all" ? "Nothing in common yet." : "No " + state.commonKind + " in common yet."), reset)];
+    const group = groups.find(g => g[0] === state.common) || groups[0];
+    return [
+      h("div", { class: "filters" }, groups.map(g => h("button", { class: "fbtn" + (g === group ? " on" : ""), type: "button",
+        "aria-pressed": g === group ? "true" : "false",
+        onclick: () => { state.common = g[0]; state.shown = LIBRARY_STEP; drawLib(); } }, g[1], h("i", {}, num(g[2].length)))), reset),
+      group[0] === "fresh" ? h("p", { class: "muted" }, d.username + " scored these 8 or higher and they are not on your list.") : null,
+      h("div", { class: "grid" }, group[2].slice(0, state.shown).map(p => cmpPoster(p[0], p[1], p[2]))),
+      more(group[2].length)];
+  }
+  // Year recap: a tab like the others, so it scrolls with the page and works the same on any screen.
+  const years = recapYears(d), recapCards = {};
+  state.year = years[0];
+  const yearSel = h("select", { id: "recap-year", class: "select", "aria-label": "Recap year",
+    onchange: e => { state.year = Number(e.target.value); state.pick = null; drawLib(); } }, years.map(y => h("option", { value: y }, y)));
+  function recapPanel() {
+    const R = recapData(d, state.year), key = state.year + (useEnglish ? "e" : "o");
+    const fig = (n, label) => h("div", { class: "figure" }, h("div", { class: "n" }, n), h("div", { class: "l" }, label));
+    // Bars are buttons: clicking a genre or a score shows that year's titles for it; clicking again clears it.
+    const sel = state.pick, isOn = (type, v) => !!sel && sel[0] === type && sel[1] === v;
+    const bars = (rows, max, type) => h("div", { class: "barlist" + (sel && sel[0] === type ? " has" : "") }, rows.map(r =>
+      h("button", { class: "gbar" + (type === "score" ? " score" : "") + (isOn(type, r[0]) ? " on" : ""), type: "button",
+        disabled: r[1] ? null : "", "aria-pressed": isOn(type, r[0]) ? "true" : "false",
+        onclick: () => { state.pick = isOn(type, r[0]) ? null : [type, r[0]]; drawLib(); } },
+        h("span", {}, r[0]), h("i", { style: "width:" + (r[1] ? Math.max(3, r[1] / max * 100) : 0) + "%" }), h("b", {}, r[1]))));
+    const picked = !sel ? [] : R.anime.map(e => ["anime", e]).concat(R.manga.map(e => ["manga", e]))
+      .filter(p => sel[0] === "genre" ? (p[1].genres || []).includes(sel[1]) : Math.round(p[1].score || 0) === sel[1])
+      .sort((x, y) => (y[1].score || 0) - (x[1].score || 0) || T(x[1]).localeCompare(T(y[1])));
+    const block = (title, ...kids) => h("div", { class: "block" }, h("h3", {}, title), kids);
+    const holder = h("div", { class: "preview" }, h("div", { class: "muted" }, "Building image..."));
+    const dl = h("button", { class: "btn", type: "button", disabled: "" }, "Download image");
+    (recapCards[key] = recapCards[key] || recapImage(d, R)).then(c => { set(holder, c); dl.disabled = false; dl.onclick = () => saveCanvas(c, d.username + "-" + R.year + ".png"); },
+      () => set(holder, h("div", { class: "err" }, "Could not build the image. Try again.")));
+    return h("div", { class: "recapv" },
+      h("div", { class: "figures" }, fig(num(R.anime.length + R.manga.length), "titles in " + R.year),
+        R.episodes ? fig(num(R.episodes), "episodes, roughly") : null, R.hours ? fig(num(R.hours), "hours, roughly") : null,
+        R.mean ? fig(R.mean, "mean score, " + R.allMean + " all time") : null),
+      h("p", { class: "muted", style: "font-size:13px;margin-top:-26px" }, "These figures are estimates. A title counts towards " + R.year +
+        " if it was finished that year, or last updated that year when no finish date is set. Episodes and hours count everything watched of those titles."),
+      R.top.length ? block("Top anime of " + R.year, h("div", { class: "grid" }, R.top.map(p => poster("anime", p[1])))) : null,
+      R.topManga.length ? block("Top manga of " + R.year, h("div", { class: "grid" }, R.topManga.map(p => poster("manga", p[1])))) : null,
+      h("div", { class: "two" },
+        R.genres.length ? block("Mostly " + R.genres[0][0].toLowerCase(), bars(R.genres.slice(0, 6), R.genres[0][1], "genre")) : null,
+        R.mean ? block("Scores given", bars([10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => [n, R.hist[n]]), Math.max.apply(null, R.hist), "score")) : null),
+      sel ? h("div", { class: "block" },
+        h("div", { class: "lib-head" }, h("h3", {}, (sel[0] === "genre" ? sel[1] : "Scored " + sel[1]) + " in " + R.year + ", " + num(picked.length) + (picked.length === 1 ? " title" : " titles")),
+          h("button", { class: "text", type: "button", style: "text-decoration:underline;text-underline-offset:3px", onclick: () => { state.pick = null; drawLib(); } }, "Clear")),
+        picked.length ? h("div", { class: "grid" }, picked.map(p => poster(p[0], p[1]))) : h("div", { class: "muted" }, "Nothing here for this filter.")) : h("div", { class: "muted", style: "font-size:13px;margin-top:-24px" }, "Click a genre or a score to see its titles."),
+      R.series ? block("Biggest series: " + T(R.series.entry) + ", " + R.series.count + " entries",
+        h("div", { class: "grid" }, R.seriesAll.slice(0, 6).map(e => poster("anime", e)))) : null,
+      block(R.year + " in one image", h("div", { class: "share" }, holder, h("div", { class: "stext" }, dl,
+        h("span", { class: "muted", style: "font-size:13px" }, "Story size, for posting.")))));
+  }
+  function openCompare() {
+    state.kind = "common"; state.shown = LIBRARY_STEP;
+    drawLib(); lib.scrollIntoView({ behavior: "smooth", block: "start" });
+    const box = document.getElementById("compare-input"); if (box) box.focus({ preventScroll: true });
+  }
+
+  applyEnglish(d);
+  drawHero(); drawLib(); drawCompare();
+  fetchEnglish(d).then(ch => { if (ch && current === name) { drawHero(); drawLib(); } });
+  fetchName(d).then(ch => { if (ch && current === name) { document.title = d.username + " | " + SITE_NAME; drawHero(); drawLib(); } });
+  set(app,
+    heroBox,
+    d.missing ? h("div", { class: "err", role: "alert" }, "The " + d.missing + " list could not be loaded, so this page is showing " +
+      (d.missing === "anime" ? "manga" : "anime") + " only. Reload the page to try again.") : null,
+    lib);
+}
+/* ---------- sharing ---------- */
+async function copyLink(d) {
+  const url = shareUrl(d.username);
+  try { await navigator.clipboard.writeText(url); toast("Link copied"); }
+  catch (e) { toast(url); }
+}
+function loadImg(url) {
+  return new Promise(resolve => {
+    url = safeUrl(url);
+    if (!url) return resolve(null);
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    // separate cache entry so the browser makes a real CORS request
+    img.src = url + (url.includes("?") ? "&" : "?") + "card=1";
+    setTimeout(() => resolve(null), 6000);
+  });
+}
+function rr(ctx, x, y, w, hgt, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + hgt, r); ctx.arcTo(x + w, y + hgt, x, y + hgt, r);
+  ctx.arcTo(x, y + hgt, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function drawCover(ctx, img, x, y, w, hgt) {
+  const s = Math.max(w / img.width, hgt / img.height);
+  const sw = w / s, sh = hgt / s;
+  ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, x, y, w, hgt);
+}
+function fitLines(ctx, text, maxW, maxLines) {
+  const words = String(text || "").split(/\s+/), lines = []; let line = "";
+  for (const w of words) {
+    const test = line ? line + " " + w : w;
+    if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+  }
+  if (line) lines.push(line);
+  if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].replace(/.{0,2}$/, "\u2026"); }
+  return lines;
+}
+/* ---------- recap image ---------- */
+const INK = "#09090a", PAPER = "#f0f0f1", DIM = "#9d9da6", TILE = "#161618";
+const FONT = '"Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif';
+const imgCache = new Map();
+function coverImg(e) {
+  const src = safeUrl(e.imageUrl);
+  if (!src) return Promise.resolve(null);
+  if (!imgCache.has(src)) {
+    const big = src.replace(/(\/images\/(?:anime|manga)\/\d+\/\d+)\.(jpe?g|webp)$/i, "$1l.$2");
+    imgCache.set(src, loadImg(big).then(img => img || (big === src ? null : loadImg(src))));
+  }
+  return imgCache.get(src);
+}
+async function canvasBase(W, H, img) {
+  try { await document.fonts.load('700 80px "Bricolage Grotesque"'); } catch (e) {}
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = INK; ctx.fillRect(0, 0, W, H);
+  if (img) {
+    ctx.save(); ctx.filter = "blur(110px) saturate(1.6)"; ctx.globalAlpha = .55;
+    drawCover(ctx, img, -150, -150, W + 300, H * .75); ctx.restore();
+    const f = ctx.createLinearGradient(0, H * .25, 0, H * .8);
+    f.addColorStop(0, "rgba(9,9,10,0)"); f.addColorStop(1, INK);
+    ctx.fillStyle = f; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.textBaseline = "alphabetic";
+  return [c, ctx];
+}
+function clip(ctx, str, maxW) {
+  str = String(str || "");
+  if (ctx.measureText(str).width <= maxW) return str;
+  while (str.length > 1 && ctx.measureText(str + "\u2026").width > maxW) str = str.slice(0, -1);
+  return str.trimEnd() + "\u2026";
+}
+function say(ctx, str, x, y, font, color, maxW) {
+  ctx.font = font + " " + FONT; ctx.fillStyle = color;
+  ctx.fillText(maxW ? clip(ctx, str, maxW) : String(str), x, y);
+}
+function coverBox(ctx, img, x, y, w, hgt, r, label) {
+  ctx.save(); rr(ctx, x, y, w, hgt, r); ctx.clip();
+  ctx.fillStyle = TILE; ctx.fillRect(x, y, w, hgt);
+  if (img) drawCover(ctx, img, x, y, w, hgt);
+  else if (label) {
+    const fs = Math.max(16, Math.round(w / 9));
+    ctx.fillStyle = DIM; ctx.font = "500 " + fs + "px " + FONT;
+    fitLines(ctx, label, w - 24, 4).forEach((ln, i) => ctx.fillText(ln, x + 12, y + fs + 14 + i * (fs + 6)));
+  }
+  ctx.restore();
+}
+function foot(ctx, W, H, d) {
+  say(ctx, (location.host + location.pathname).replace(/index\.html$/, "") + "#" + d.username, 72, H - 50, "400 24px", DIM, W - 140);
+}
+async function recapImage(d, R) {
+  const W = 1080, H = 1920, top = R.top.slice(0, 3).concat(R.topManga.slice(0, 2), R.top.slice(3)).slice(0, 5);
+  const imgs = await Promise.all(top.map(p => coverImg(p[1])));
+  const [c, ctx] = await canvasBase(W, H, imgs[0]);
+  say(ctx, R.year, 62, 290, "700 230px", PAPER);
+  say(ctx, d.username + "'s year in anime and manga", 72, 356, "400 34px", DIM, W - 140);
+  const gap = 20, cw = 220, ch = 335, yTop = 430;
+  const boxes = [[70, yTop, cw * 2 + gap, ch * 2 + gap, 26]];
+  for (let i = 0; i < 4; i++) boxes.push([70 + (2 + i % 2) * (cw + gap), yTop + Math.floor(i / 2) * (ch + gap), cw, ch, 16]);
+  top.forEach((p, i) => coverBox(ctx, imgs[i], boxes[i][0], boxes[i][1], boxes[i][2], boxes[i][3], boxes[i][4], T(p[1])));
+  const stats = [[num(R.anime.length + R.manga.length), "titles"], [num(R.episodes), "episodes"], [R.hours ? num(R.hours) : "", "hours, roughly"]].filter(s => s[0] && s[0] !== "0");
+  stats.forEach((s, i) => { const x = 70 + i * 320; say(ctx, s[0], x, 1290, "700 92px", PAPER); say(ctx, s[1], x + 4, 1336, "400 28px", DIM); });
+  let y = 1450;
+  if (R.genres.length) { say(ctx, "Mostly " + R.genres.slice(0, 2).map(g => g[0].toLowerCase()).join(" and "), 70, y, "600 50px", PAPER, W - 140); y += 70; }
+  if (top.length) { say(ctx, "Top pick: " + T(top[0][1]), 72, y, "400 34px", DIM, W - 140); y += 56; }
+  if (R.mean) say(ctx, "Mean score " + R.mean, 72, y, "400 34px", DIM, W - 140);
+  foot(ctx, W, H, d);
+  return c;
+}
+async function saveCanvas(c, name) {
+  try {
+    const blob = await new Promise(r => c.toBlob(r, "image/png"));
+    const link = h("a", { href: URL.createObjectURL(blob), download: name });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+    toast("Image downloaded");
+  } catch (e) { toast("Could not save the image. Try again."); }
+}
+/* ---------- year recap ---------- */
+const seriesKey = t => String(t || "").split(/[:(\[]| \d| (?:Season|Part|Movie|2nd|3rd|Shinsaku)\b/i)[0].trim().toLowerCase();
+function recapYears(d) {
+  const counts = {};
+  for (const kind of ["anime", "manga"]) for (const e of d[kind]) {
+    if (/^plan/.test(statusKey(e))) continue;
+    const y = Number(entryDate(e).slice(0, 4)); if (y > 1990) counts[y] = (counts[y] || 0) + 1;
+  }
+  return Object.keys(counts).map(Number).filter(y => counts[y] >= 3).sort((x, y) => y - x);
+}
+function recapData(d, year) {
+  const keep = e => Number(entryDate(e).slice(0, 4)) === year && !/^plan/.test(statusKey(e));
+  const anime = d.anime.filter(keep), manga = d.manga.filter(keep), all = anime.concat(manga);
+  const episodes = anime.reduce((s, e) => s + (Number(e.progress) || 0), 0);
+  const hours = Math.round(anime.reduce((s, e) => s + (Number(e.progress) || 0) * (e.mins || 0), 0) / 60);
+  const g = {}; for (const e of all) for (const name of e.genres || []) g[name] = (g[name] || 0) + 1;
+  const groups = {}; for (const e of anime) { const k = seriesKey(e.title); if (k) (groups[k] = groups[k] || []).push(e); }
+  const biggest = Object.values(groups).sort((x, y) => y.length - x.length)[0];
+  return { year, anime, manga, episodes, hours,
+    top: topRated(anime, 6).map(e => ["anime", e]), topManga: topRated(manga, 6).map(e => ["manga", e]),
+    genres: Object.entries(g).sort((x, y) => y[1] - x[1]),
+    series: biggest && biggest.length >= 3 ? { count: biggest.length, entry: biggest.slice().sort((x, y) => String(x.title).length - String(y.title).length)[0] } : null,
+    seriesAll: biggest || [],
+    hist: all.reduce((c, e) => { if (e.score >= 1 && e.score <= 10) c[Math.round(e.score)]++; return c; }, Array(11).fill(0)),
+    mean: summarise(all).mean, allMean: summarise(d.anime.concat(d.manga)).mean };
+}
+
+route();
+</script>
+</body>
+</html>

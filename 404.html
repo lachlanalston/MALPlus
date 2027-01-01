@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MAL+</title>
+<script>
+// Turns https://site/TeeDot (or https://you.github.io/repo/TeeDot) into https://site/#TeeDot
+(function () {
+  var parts = location.pathname.split("/").filter(Boolean);
+  var onProjectSite = /\.github\.io$/i.test(location.hostname) && parts.length > 1;
+  var base = onProjectSite ? "/" + parts[0] + "/" : "/";
+  var name = parts[onProjectSite ? 1 : 0] || "";
+  location.replace(base + (/^[A-Za-z0-9_-]{2,16}$/.test(name) ? "#" + name : ""));
+})();
+</script>
+</head>
+<body></body>
+</html>
