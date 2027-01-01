@@ -7,7 +7,7 @@ A cleaner way to view and share a MyAnimeList profile.
 Enter any public MyAnimeList username to see that person's top anime and manga, their full lists, what you have in common, and a yearly recap. Every profile has its own link:
 
 ```
-https://lachlanalston.github.io/MALPlus/#TeeDot
+https://lachlanalston.github.io/MALPlus/#Username
 ```
 
 ## How it works
